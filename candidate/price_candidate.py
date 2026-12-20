@@ -1,4 +1,3 @@
-"""Supervised candidate extraction; no language-model inference. Train and tune on train.csv only."""
 import argparse, csv, json, math, re, unicodedata
 from collections import Counter, defaultdict
 from pathlib import Path
@@ -13,7 +12,6 @@ CATS = ('Goods','Transport','Realty','Services')
 SPACE = r'[ \u00a0\u202f]'
 CORE = rf'(?:\d+(?:(?:{SPACE}|[.\'’])\d{{3}})+|\d+(?:[.,]\d+)?)'
 NUM = re.compile(rf'(?<!\d){CORE}', re.I)
-# Suffixes are separated into pieces so that both bare numbers and exact currency spans remain available.
 SUFFIX = re.compile(rf'^{SPACE}*(?:тысяч(?:ами|ах|ам|ей|а|и|у)?|тыс\.?|тыщ(?:а|и|у)?|миллион(?:ов|а|у)?|млн\.?|мл\.?|мил\.?|лям(?:а|ов)?|т\.?{SPACE}*р\.?|тр\.?|рублей|рубля|рубль|руб\.?|usd|eur|доллар(?:ов|а)?|₽|€|\$|[кkтmмрp])\b|^'+SPACE+r'*[₽€$]', re.I)
 PERIOD = re.compile(rf'^{SPACE}*(?:/\s*(?:мес\.?|сут\.?|час)|в\s+(?:месяц|день|час|сутки)|за\s+(?:месяц|день|час|сутки))', re.I)
 WORDS = re.compile(r'(?<![\w])(?:один|одна|одно|две|два|три|четыре|пять|шесть|семь|восемь|девять|десять|двадцать|тридцать|сорок|пятьдесят|шестьдесят|семьдесят|восемьдесят|девяносто|сто|двести|триста|четыреста|пятьсот|шестьсот|семьсот|восемьсот|девятьсот|полтора|полторы|полтинник|сотк[ауы]|тысяч[ауи]|миллион(?:а|ов)?|лям(?:а|ов)?)(?:\s+(?:тысяч[ауи]?|миллион(?:а|ов)?|рублей|рубля|рубль|тыс\.?))?(?![а-яё])',re.I)
@@ -38,7 +36,6 @@ def spans(s):
         for e in list(ends):
             su=PERIOD.match(s[e:])
             if su:ends.add(e+su.end())
-        # Numeric components inside grouped/compound amounts are also candidates.
         for k in re.finditer(r'\d+',m.group()):
             if k.end()<len(m.group()) and s[a+k.end():a+k.end()+1] in ' \u00a0\u202f':ends.add(a+k.end())
         for e in ends:
@@ -73,7 +70,6 @@ def features(rows):
         cand_count=len(cand); buyer_count=sum(m['side'] is False for m in messages)
         for i,a,b,raw,amt in cand:
             s=messages[i]['text']; l=s[max(0,a-120):a]; r=s[b:b+120]
-            # Keep candidate surface form shape but mask actual digits in lexical context.
             shape=re.sub(r'\d','9',raw.lower()); left=norm(l); right=norm(r); nr=norm(raw)
             marked=left+' CAND '+nr+' ENDCAND '+right
             prev=' '.join(('BUY ' if not m['side'] else 'SELL ')+norm(m['text'][-180:]) for m in messages[max(0,i-2):i])
@@ -81,7 +77,6 @@ def features(rows):
             text.append(marked)
             context.append(v+' '+prev+' CUR '+marked+' NEXT '+nxt)
             d={'cat='+v:1.,'shape='+shape:1.,'catshape='+v+'|'+shape:1., 'logamount':math.log1p(amt)/5,'max_rel':math.log1p(amt)/max(math.log1p(maxamt),1.),'max_amt':float(amt==maxamt), 'msg_pos':i/max(len(messages)-1,1),'char_pos':a/max(len(s),1), 'char_end':b/max(len(s),1),'cand_count':math.log1p(cand_count),'buyer_count':math.log1p(buyer_count),'msg_len':math.log1p(len(s)), 'span_len':math.log1p(len(raw)), 'n_digits':sum(c.isdigit() for c in raw)/8., 'numeric_only':float(bool(re.fullmatch(r'[\d., \u00a0\u202f]+',raw))), 'question':float('?' in s),'has_other_nums':float(bool(re.search(r'\d',l+r))), 'first_msg':float(i==0),'last_msg':float(i==len(messages)-1), 'left_boundary='+str(l[-1:] or '^'):1., 'right_boundary='+str(r[:1] or '$'):1.}
-            # Category-conditioned amount and length features.
             d['amount_'+v]=d['logamount'];d['max_'+v]=d['max_rel']
             for expr in ('торг','уступ','скид','достав','обмен','доплат','бюджет','готов','забер','возьм','купл','отдад','предлож','догово','за ','до ','максим','цена','стоит','км','час','метр','год','размер'):
                 if expr in l[-75:].lower():d['left='+expr]=1.;d[v+'|left='+expr]=1.
