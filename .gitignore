@@ -1,5 +1,6 @@
 # Input data and generated predictions
 data/
+runs/
 *.csv
 *.jsonl
 *.parquet
